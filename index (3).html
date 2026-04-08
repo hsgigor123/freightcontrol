@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Freight Ops — Hobby Store Group Ltd</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;}
+body{background:#f0f4f8;color:#1e293b;font-family:'Poppins',sans-serif;font-size:14px;line-height:1.5;}
+input,select,textarea,button{font-family:'Poppins',sans-serif;font-size:13px;}
+input:focus,select:focus,textarea:focus{outline:2px solid #3b82f6;outline-offset:1px;}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:#f0f4f8;}
+::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px;}
+a{color:#3b82f6;text-decoration:none;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="text/babel">
+const{useState,useEffect}=React;
+
+const T={
+  bg:'#f0f4f8',white:'#ffffff',border:'#e2e8f0',
+  text:'#1e293b',muted:'#94a3b8',soft:'#64748b',
+  accent:'#3b82f6',accentLight:'#eff6ff',accentDark:'#1d4ed8',
+  green:'#059669',greenLight:'#f0fdf4',
+  red:'#dc2626',redLight:'#fef2f2',
+  orange:'#d97706',orangeLight:'#fffbeb',
+  purple:'#7c3aed',purpleLight:'#f5f3ff',
+  sky:'#0ea5e9',skyLight:'#f0f9ff',
+  sidebar:'#0f172a',
+};
+
+const STAGES=['Order Placed','Loading / Exporting','Vessel Departed','In Transit','Port Arrival','Delivered to Warehouse'];
+const METHODS=['Sea FCL','Sea LCL','Air','Courier'];
+const INCOTERMS=['EXW','FOB','CIF','DDP','DAP','FCA','CPT'];
+const CURRENCIES=['GBP','USD','EUR','CNY'];
+const FBA_STATUSES=['Pending Check-in','Receiving','Available'];
+const ALL_STATUSES=['Order Placed','Loading / Exporting','In Transit','At Customs','Delayed','Delivered'];
+const SYM={GBP:'£',USD:'$',EUR:'€',CNY:'¥'};
+const RATES={GBP:1,USD:1.27,EUR:1.17,CNY:9.12};
+
+function toGBP(a,c){return a/(RATES[c]||1);}
+function financials(s){
+  const f=toGBP(s.freightCost||0,s.currency),i=toGBP(s.insurance||0,s.currency),
+        p=toGBP(s.portFees||0,s.currency),fb=toGBP(s.fbaInboundFees||0,s.currency),
+        m=toGBP(s.miscCosts||0,s.currency);
+  const sub=f+i+p+fb+m,duty=sub*((s.dutyPct||0)/100),vat=(sub+duty)*((s.vat||0)/100),total=sub+duty+vat;
+  return{freight:f,ins:i,port:p,fba:fb,misc:m,sub,duty,vat,total,
+    perUnit:s.units?total/s.units:0,perKg:s.weight?f/s.weight:0};
+}
+function daysUntil(d){return d?Math.ceil((new Date(d)-new Date())/864e5):null;}
+function fmt2(n){return(+n||0).toFixed(2);}
+function fmtDate(d){return d?new Date(d).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—';}
+
+function parseVessel(v){
+  if(!v||v==='//') return{name:'',voyage:''};
+  const slash=v.indexOf('/');
+  if(slash>-1) return{name:v.slice(0,slash).trim(),voyage:v.slice(slash+1).trim()};
+  const m=v.match(/^(.*?)\s+([\d][A-Z0-9-]+[EW])$/i);
+  if(m) return{name:m[1].replace(/\s+V\.\s*$/,'').trim(),voyage:m[2]};
+  return{name:v.trim(),voyage:''};
+}
+function vesselFinderUrl(vessel){
+  const{name}=parseVessel(vessel);
+  if(!name) return null;
+  return`https://www.vesselfinder.com/?name=${encodeURIComponent(name)}`;
+}
+function marineTrafficUrl(vessel){
+  const{name}=parseVessel(vessel);
+  if(!name) return null;
+  return`https://www.marinetraffic.com/en/ais/index/ships/all/?keyword=${encodeURIComponent(name)}`;
+}
+
+const BC={freightCost:0,insurance:0,dutyPct:0,vat:0,portFees:0,fbaInboundFees:0,miscCosts:0,units:0,weight:0,volume:0};
+
+const SD=[
+  {id:'LH02352244',product:'Game Board',supplier:'Shanghai Qinqin Printing',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-09-05',estimatedArrival:'2025-09-19',deliveryDate:'2025-10-06',lastEvent:'Shipment delivered to the designated address.',cartonCount:180,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02371768',product:'Socks',supplier:'Foshanshi Nanhai Zhongde',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-09-15',estimatedArrival:'2025-09-30',deliveryDate:'2025-10-13',lastEvent:'Shipment delivered to the designated address.',cartonCount:39,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02372138',product:'Game Board',supplier:'Shanghai Qinqin Printing',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-09-18',estimatedArrival:'2025-10-02',deliveryDate:'2025-10-17',lastEvent:'Shipment delivered to the designated address.',cartonCount:140,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02371772',product:'Socks',supplier:'Foshanshi Nanhai Zhongde',country:'China',marketplace:'UK',destination:'UK — 3PL Essex, CO9 1PB',method:'Sea FCL',incoterms:'FOB',currency:'GBP',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-09-16',estimatedArrival:'2025-10-19',deliveryDate:'2025-10-27',lastEvent:'Shipment delivered to the designated address.',cartonCount:6,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02441825',product:'Racing Man Socks',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Air',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-11-09',estimatedArrival:'2025-11-10',deliveryDate:'2025-11-18',lastEvent:'Shipment delivered to the designated address.',cartonCount:27,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02462516',product:'Racing Man Socks',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Air',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-11-19',estimatedArrival:'2025-11-19',deliveryDate:'2025-12-04',lastEvent:'Shipment delivered to the designated address.',cartonCount:20,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02481612',product:'Men Socks',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Air',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-11-30',estimatedArrival:'2025-12-01',deliveryDate:'2025-12-09',lastEvent:'Shipment delivered to the designated address.',cartonCount:14,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02492812',product:'Airplane Model',supplier:'China',country:'China',marketplace:'UK',destination:'UK — 3PL Essex, CO9 1PB',method:'Air',incoterms:'FOB',currency:'GBP',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-12-10',estimatedArrival:'2025-12-13',deliveryDate:'2025-12-15',lastEvent:'Shipment delivered to the designated address.',cartonCount:3,vessel:'',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH02511780',product:'Scrapbook Kit',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2025-12-24',estimatedArrival:'2026-01-09',deliveryDate:'2026-01-19',lastEvent:'Shipment delivered to the designated address.',cartonCount:71,vessel:'G. CROWN 2530E',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH03035174',product:'Scrapbook Kit',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2026-01-24',estimatedArrival:'2026-02-10',deliveryDate:'2026-02-18',lastEvent:'Shipment delivered to the designated address.',cartonCount:132,vessel:'EVER MODE/1437-006E',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH03050405',product:'Racemug',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'Delivered',stage:'Delivered to Warehouse',etd:'2026-02-06',estimatedArrival:'2026-02-22',deliveryDate:'2026-03-04',lastEvent:'Shipment delivered to the designated address.',cartonCount:50,vessel:'COSCO SHIPPING DENALI/051E',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH03050414',product:'Racemug',supplier:'China',country:'China',marketplace:'UK',destination:'UK — 3PL Essex, CO9 1PB',method:'Sea FCL',incoterms:'FOB',currency:'GBP',status:'Delivered',stage:'Delivered to Warehouse',etd:'2026-02-06',estimatedArrival:'2026-03-13',deliveryDate:'2026-03-19',lastEvent:'Shipment delivered to the designated address.',cartonCount:34,vessel:'OOCL UNITED KINGDOM/035W',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH03041856',product:'Scrapbook Kit',supplier:'China',country:'China',marketplace:'UK',destination:'UK — 3PL Essex, CO9 1PB',method:'Sea FCL',incoterms:'FOB',currency:'GBP',status:'Delivered',stage:'Delivered to Warehouse',etd:'2026-01-26',estimatedArrival:'2026-03-18',deliveryDate:'2026-04-01',lastEvent:'Shipment delivered to the designated address.',cartonCount:43,vessel:'EVER ACE/1384-017W',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Available',sellThrough:'',...BC},
+  {id:'LH2612500051',product:'Scrapbook Kit',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'In Transit',stage:'In Transit',etd:'2026-03-25',estimatedArrival:'2026-04-09',deliveryDate:'',lastEvent:'Vessel departed.',cartonCount:75,vessel:'HANSA DUBURG/2603E',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Pending Check-in',sellThrough:'',...BC},
+  {id:'LH2610500402',product:'Game Board',supplier:'Shanghai Qinqin Printing',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'In Transit',stage:'In Transit',etd:'2026-03-31',estimatedArrival:'2026-04-14',deliveryDate:'',lastEvent:'Vessel departed.',cartonCount:144,vessel:'OOCL UTAH/083E',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Pending Check-in',sellThrough:'',...BC},
+  {id:'LH2612500060',product:'Scrapbook Kit',supplier:'China',country:'China',marketplace:'UK',destination:'UK — 3PL Essex, CO9 1PB',method:'Sea FCL',incoterms:'FOB',currency:'GBP',status:'Loading / Exporting',stage:'Loading / Exporting',etd:'2026-04-08',estimatedArrival:'2026-05-10',deliveryDate:'',lastEvent:'Shipment loaded, pending departure.',cartonCount:25,vessel:'EVER ALP/1393-016W',notes:'',fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Pending Check-in',sellThrough:'',...BC},
+];
+
+const SD_SUP=[
+  {id:'SUP001',name:'Shanghai Qinqin Printing',country:'China',contact:'',email:'',phone:'',leadTime:45,paymentTerms:'',notes:'Game boards and printing supplier.'},
+  {id:'SUP002',name:'Foshanshi Nanhai Zhongde',country:'China',contact:'',email:'',phone:'',leadTime:40,paymentTerms:'',notes:'Socks and apparel supplier.'},
+];
+
+const STATUS_CFG={
+  'In Transit':{bg:T.accentLight,col:T.accent},
+  'At Customs':{bg:T.orangeLight,col:T.orange},
+  'Delayed':{bg:T.redLight,col:T.red},
+  'Delivered':{bg:T.greenLight,col:T.green},
+  'Order Placed':{bg:T.skyLight,col:T.sky},
+  'Loading / Exporting':{bg:T.purpleLight,col:T.purple},
+};
+
+function Badge({status}){
+  const c=STATUS_CFG[status]||{bg:'#f1f5f9',col:T.soft};
+  return(
+    <span style={{display:'inline-flex',alignItems:'center',gap:5,background:c.bg,color:c.col,
+      padding:'3px 10px',borderRadius:999,fontSize:11,fontWeight:600,whiteSpace:'nowrap'}}>
+      <span style={{width:6,height:6,borderRadius:'50%',background:c.col,flexShrink:0,display:'inline-block'}}/>
+      {status}
+    </span>
+  );
+}
+
+function Card({children,style={},onClick}){
+  const[hov,setHov]=useState(false);
+  return(
+    <div onMouseEnter={()=>onClick&&setHov(true)} onMouseLeave={()=>setHov(false)} onClick={onClick}
+      style={{background:T.white,borderRadius:12,padding:20,
+        boxShadow:hov?'0 4px 20px rgba(0,0,0,.1)':'0 1px 4px rgba(0,0,0,.06)',
+        border:`1px solid ${hov?'#bfdbfe':T.border}`,transition:'all .15s',cursor:onClick?'pointer':'default',...style}}>
+      {children}
+    </div>
+  );
+}
+
+function Inp({label,value,onChange,type='text',options,cs={},note}){
+  const base={width:'100%',background:'#f8fafc',border:`1.5px solid ${T.border}`,borderRadius:8,
+    padding:'8px 12px',color:T.text,fontSize:13,fontFamily:'inherit',boxSizing:'border-box'};
+  return(
+    <div style={{marginBottom:12,...cs}}>
+      {label&&<div style={{fontSize:11,color:T.soft,marginBottom:4,fontWeight:600,letterSpacing:.3}}>{label}</div>}
+      {options?<select value={value||''} onChange={e=>onChange(e.target.value)} style={base}>{options.map(o=><option key={o}>{o}</option>)}</select>
+        :<input type={type} value={value||''} onChange={e=>onChange(e.target.value)} style={base}/>}
+      {note&&<div style={{fontSize:10,color:T.muted,marginTop:2}}>{note}</div>}
+    </div>
+  );
+}
+
+function TA({label,value,onChange}){
+  return(
+    <div style={{marginBottom:12}}>
+      {label&&<div style={{fontSize:11,color:T.soft,marginBottom:4,fontWeight:600,letterSpacing:.3}}>{label}</div>}
+      <textarea value={value||''} onChange={e=>onChange(e.target.value)}
+        style={{width:'100%',background:'#f8fafc',border:`1.5px solid ${T.border}`,borderRadius:8,
+          padding:'8px 12px',color:T.text,fontSize:13,fontFamily:'inherit',minHeight:80,boxSizing:'border-box',resize:'vertical'}}/>
+    </div>
+  );
+}
+
+function Btn({children,onClick,variant='primary',small,style={}}){
+  const v={
+    primary:{bg:T.accent,col:'#fff',border:'none'},
+    secondary:{bg:'#f1f5f9',col:T.text,border:`1px solid ${T.border}`},
+    danger:{bg:T.redLight,col:T.red,border:`1px solid #fecaca`},
+    ghost:{bg:'transparent',col:T.soft,border:`1px solid ${T.border}`},
+  }[variant]||{bg:T.accent,col:'#fff',border:'none'};
+  return(
+    <button onClick={onClick}
+      style={{borderRadius:8,padding:small?'5px 12px':'9px 18px',fontWeight:600,cursor:'pointer',
+        fontFamily:'Poppins,sans-serif',fontSize:small?12:13,background:v.bg,color:v.col,border:v.border,
+        transition:'opacity .15s',...style}}
+      onMouseEnter={e=>e.currentTarget.style.opacity='.8'} onMouseLeave={e=>e.currentTarget.style.opacity='1'}>
+      {children}
+    </button>
+  );
+}
+
+function Modal({title,onClose,children,width=640}){
+  useEffect(()=>{const p=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=p;};},[]);
+  return(
+    <>
+      <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(15,23,42,.45)',zIndex:900,backdropFilter:'blur(2px)'}}/>
+      <div style={{position:'fixed',top:'50%',left:'50%',transform:'translate(-50%,-50%)',background:T.white,
+        borderRadius:16,width,maxWidth:'95vw',maxHeight:'90vh',overflow:'auto',zIndex:901,
+        boxShadow:'0 20px 60px rgba(0,0,0,.2)'}}>
+        <div style={{padding:'18px 22px',borderBottom:`1px solid ${T.border}`,display:'flex',
+          justifyContent:'space-between',alignItems:'center',position:'sticky',top:0,background:T.white,zIndex:1}}>
+          <span style={{fontWeight:600,fontSize:16}}>{title}</span>
+          <button onClick={onClose} style={{background:'#f1f5f9',border:'none',borderRadius:8,width:32,
+            height:32,cursor:'pointer',fontSize:16,color:T.soft,display:'flex',alignItems:'center',justifyContent:'center'}}>x</button>
+        </div>
+        <div style={{padding:22}}>{children}</div>
+      </div>
+    </>
+  );
+}
+
+function Timeline({stage}){
+  const idx=STAGES.indexOf(stage);
+  return(
+    <div style={{display:'flex',alignItems:'flex-start',width:'100%',margin:'14px 0 6px'}}>
+      {STAGES.map((s,i)=>(
+        <div key={s} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',position:'relative'}}>
+          {i>0&&<div style={{position:'absolute',top:10,right:'50%',left:'-50%',height:2,background:i<=idx?T.accent:'#e2e8f0'}}/>}
+          <div style={{width:22,height:22,borderRadius:'50%',position:'relative',zIndex:1,
+            background:i<=idx?T.accent:'#e2e8f0',display:'flex',alignItems:'center',justifyContent:'center',
+            fontSize:9,color:i<=idx?'#fff':T.muted,fontWeight:700}}>
+            {i<idx?'v':i+1}
+          </div>
+          <div style={{fontSize:9,marginTop:5,textAlign:'center',lineHeight:1.3,maxWidth:64,
+            color:i<=idx?T.text:T.muted,fontWeight:i===idx?600:400}}>{s}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function VesselPanel({s}){
+  const{vessel,estimatedArrival,lastEvent,status}=s;
+  const{name,voyage}=parseVessel(vessel);
+  if(!name) return null;
+  const vf=vesselFinderUrl(vessel);
+  const mt=marineTrafficUrl(vessel);
+  const days=estimatedArrival?daysUntil(estimatedArrival):null;
+  const isActive=status!=='Delivered';
+  const col=days==null?T.muted:days<0?T.red:days<=3?T.orange:T.green;
+  return(
+    <div style={{background:'linear-gradient(135deg,#eff6ff,#f0fdf4)',border:'1.5px solid #bfdbfe',
+      borderRadius:12,padding:16,marginBottom:14}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',flexWrap:'wrap',gap:10}}>
+        <div>
+          <div style={{fontSize:10,color:T.accent,fontWeight:700,letterSpacing:.5,textTransform:'uppercase',marginBottom:4}}>
+            Vessel Tracking
+          </div>
+          <div style={{fontWeight:700,fontSize:15,color:T.text}}>{name}</div>
+          {voyage&&<div style={{fontSize:12,color:T.soft}}>Voyage: {voyage}</div>}
+          {lastEvent&&<div style={{fontSize:12,color:T.soft,marginTop:3}}>Last: {lastEvent}</div>}
+        </div>
+        <div style={{textAlign:'right'}}>
+          {estimatedArrival&&(
+            <div style={{marginBottom:8}}>
+              <div style={{fontSize:10,color:T.soft,fontWeight:600,textTransform:'uppercase',letterSpacing:.4}}>ETA to Port</div>
+              <div style={{fontWeight:800,fontSize:18,color:col}}>{fmtDate(estimatedArrival)}</div>
+              {days!=null&&<div style={{fontSize:12,fontWeight:600,color:col}}>
+                {days<0?`${Math.abs(days)}d overdue`:days===0?'Arriving today':`${days} days to port`}
+              </div>}
+            </div>
+          )}
+          {isActive&&(
+            <div style={{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}}>
+              {vf&&<a href={vf} target="_blank" rel="noopener noreferrer"><Btn small>Track on VesselFinder</Btn></a>}
+              {mt&&<a href={mt} target="_blank" rel="noopener noreferrer"><Btn variant="secondary" small>MarineTraffic</Btn></a>}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShipForm({data,onChange}){
+  const s=k=>v=>onChange({...data,[k]:v});
+  const g={display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0 16px'};
+  const sh=l=><div style={{gridColumn:'1/-1',fontSize:11,fontWeight:700,color:T.accent,textTransform:'uppercase',
+    letterSpacing:.5,borderTop:`1px solid ${T.border}`,paddingTop:10,marginTop:4,marginBottom:4}}>{l}</div>;
+  return(
+    <div style={g}>
+      <Inp label="Shipment Ref" value={data.id} onChange={s('id')} cs={{gridColumn:'1/-1'}}/>
+      <Inp label="Product" value={data.product} onChange={s('product')}/>
+      <Inp label="Supplier / Factory" value={data.supplier} onChange={s('supplier')}/>
+      <Inp label="Country of Origin" value={data.country} onChange={s('country')}/>
+      <Inp label="Destination / 3PL" value={data.destination} onChange={s('destination')}/>
+      <Inp label="Marketplace" value={data.marketplace} onChange={s('marketplace')} options={['UK','USA','Both']}/>
+      <Inp label="Shipment Method" value={data.method} onChange={s('method')} options={METHODS}/>
+      <Inp label="Incoterms" value={data.incoterms} onChange={s('incoterms')} options={INCOTERMS}/>
+      <Inp label="Status" value={data.status} onChange={s('status')} options={ALL_STATUSES}/>
+      <Inp label="Stage" value={data.stage} onChange={s('stage')} options={STAGES}/>
+      <Inp label="ETD (Departure)" value={data.etd} onChange={s('etd')} type="date"/>
+      <Inp label="ETA to Port" value={data.estimatedArrival} onChange={s('estimatedArrival')} type="date"/>
+      <Inp label="Delivery Date (actual)" value={data.deliveryDate} onChange={s('deliveryDate')} type="date"/>
+      <Inp label="Carton Count" value={data.cartonCount} onChange={v=>s('cartonCount')(+v)} type="number"/>
+      <Inp label="Vessel Name / Voyage" value={data.vessel} onChange={s('vessel')} cs={{gridColumn:'1/-1'}}
+        note='e.g. "HANSA DUBURG/2603E" — enables vessel tracking links'/>
+      {sh('Costs (leave blank if unknown)')}
+      <Inp label="Currency" value={data.currency} onChange={s('currency')} options={CURRENCIES}/>
+      <Inp label="Units" value={data.units} onChange={v=>s('units')(+v)} type="number"/>
+      <Inp label="Freight Cost" value={data.freightCost} onChange={v=>s('freightCost')(+v)} type="number"/>
+      <Inp label="Insurance" value={data.insurance} onChange={v=>s('insurance')(+v)} type="number"/>
+      <Inp label="Customs Duty %" value={data.dutyPct} onChange={v=>s('dutyPct')(+v)} type="number"/>
+      <Inp label="VAT %" value={data.vat} onChange={v=>s('vat')(+v)} type="number"/>
+      <Inp label="Port/Handling Fees" value={data.portFees} onChange={v=>s('portFees')(+v)} type="number"/>
+      <Inp label="3PL/FBA Inbound Fees" value={data.fbaInboundFees} onChange={v=>s('fbaInboundFees')(+v)} type="number"/>
+      <Inp label="Misc Costs" value={data.miscCosts} onChange={v=>s('miscCosts')(+v)} type="number"/>
+      {sh('3PL / FBA Details')}
+      <Inp label="3PL/FBA Reference" value={data.fbaShipmentId} onChange={s('fbaShipmentId')}/>
+      <Inp label="Warehouse Code" value={data.fbaWarehouse} onChange={s('fbaWarehouse')}/>
+      <Inp label="Receive Status" value={data.fbaStatus} onChange={s('fbaStatus')} options={FBA_STATUSES}/>
+      <Inp label="Sell-Through Date" value={data.sellThrough} onChange={s('sellThrough')} type="date"/>
+      <div style={{gridColumn:'1/-1'}}><TA label="Notes" value={data.notes} onChange={s('notes')}/></div>
+      <Inp label="Last Event" value={data.lastEvent} onChange={s('lastEvent')} cs={{gridColumn:'1/-1'}}/>
+    </div>
+  );
+}
+
+function ShipDetail({s,onEdit,onDelete}){
+  const fin=financials(s);
+  const days=s.estimatedArrival?daysUntil(s.estimatedArrival):null;
+  const over=s.status!=='Delivered'&&days!=null&&days<0;
+  return(
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:16,gap:10,flexWrap:'wrap'}}>
+        <div>
+          <div style={{fontSize:11,color:T.muted,marginBottom:3,fontFamily:'monospace'}}>{s.id}</div>
+          <div style={{fontWeight:700,fontSize:20,lineHeight:1.2}}>{s.product}</div>
+          <div style={{fontSize:13,color:T.soft,marginTop:2}}>{s.destination}</div>
+        </div>
+        <div style={{display:'flex',flexDirection:'column',gap:6,alignItems:'flex-end'}}>
+          <Badge status={s.status}/>
+          {over&&<span style={{fontSize:11,color:T.red,fontWeight:600,background:T.redLight,padding:'2px 8px',borderRadius:6}}>Overdue by {Math.abs(days)}d</span>}
+          {!over&&s.status!=='Delivered'&&days!=null&&<span style={{fontSize:12,color:T.accent,fontWeight:600}}>{days}d to arrival</span>}
+        </div>
+      </div>
+      <Timeline stage={s.stage}/>
+      <VesselPanel s={s}/>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8,margin:'14px 0'}}>
+        {[['ETD',fmtDate(s.etd)],['ETA to Port',fmtDate(s.estimatedArrival)],['Delivered',fmtDate(s.deliveryDate)||'Pending'],
+          ['Cartons',s.cartonCount||'—'],['Method',s.method],['Marketplace',s.marketplace]].map(([l,v])=>(
+          <div key={l} style={{background:'#f8fafc',borderRadius:8,padding:'10px 12px',border:`1px solid ${T.border}`}}>
+            <div style={{fontSize:10,color:T.muted,fontWeight:600,textTransform:'uppercase',letterSpacing:.4,marginBottom:2}}>{l}</div>
+            <div style={{fontWeight:600,fontSize:13}}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {s.lastEvent&&<div style={{background:'#f8fafc',borderRadius:8,padding:'10px 14px',marginBottom:12,
+        border:`1px solid ${T.border}`,fontSize:13,color:T.soft}}>
+        <b style={{color:T.text}}>Last event: </b>{s.lastEvent}</div>}
+      {fin.total>0&&(
+        <div style={{background:'#f8fafc',borderRadius:10,padding:14,border:`1px solid ${T.border}`,marginBottom:12}}>
+          <div style={{fontWeight:600,fontSize:13,marginBottom:10}}>Cost Breakdown (GBP)</div>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'4px 20px'}}>
+            {[['Freight',fin.freight],['Insurance',fin.ins],['Port',fin.port],['3PL/FBA',fin.fba],['Misc',fin.misc],['Duty',fin.duty],['VAT',fin.vat]].map(([l,v])=>(
+              <div key={l} style={{display:'flex',justifyContent:'space-between',padding:'4px 0',fontSize:12,borderBottom:`1px solid ${T.border}`}}>
+                <span style={{color:T.soft}}>{l}</span><span style={{fontWeight:500}}>£{fmt2(v)}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{display:'flex',justifyContent:'space-between',marginTop:10,padding:'8px 0',borderTop:`2px solid ${T.accent}`,fontWeight:700}}>
+            <span>Total Landed Cost</span><span style={{color:T.accent,fontSize:16}}>£{fmt2(fin.total)}</span>
+          </div>
+          <div style={{display:'flex',gap:20,marginTop:6,fontSize:12,color:T.soft}}>
+            <span>Per unit: <b style={{color:T.text}}>£{fmt2(fin.perUnit)}</b></span>
+            <span>Per kg: <b style={{color:T.text}}>£{fmt2(fin.perKg)}</b></span>
+          </div>
+        </div>
+      )}
+      {s.notes&&<div style={{background:T.accentLight,borderRadius:8,padding:'10px 14px',marginBottom:12,
+        border:`1px solid #bfdbfe`,fontSize:13}}>
+        <div style={{fontSize:10,fontWeight:700,color:T.accent,textTransform:'uppercase',letterSpacing:.4,marginBottom:3}}>Notes</div>
+        {s.notes}</div>}
+      <div style={{display:'flex',gap:8,marginTop:16}}>
+        <Btn onClick={onEdit} style={{flex:1}}>Edit Shipment</Btn>
+        <Btn onClick={onDelete} variant="danger">Delete</Btn>
+      </div>
+    </div>
+  );
+}
+
+function Shipments({shipments,onAdd,onUpdate,onDelete}){
+  const[sel,setSel]=useState(null);
+  const[editing,setEditing]=useState(false);
+  const[adding,setAdding]=useState(false);
+  const[form,setForm]=useState({});
+  const[filter,setFilter]=useState('All');
+  const blank={id:'',product:'',supplier:'China',country:'China',marketplace:'USA',destination:'US — 3PL Topeka, KS',
+    method:'Sea FCL',incoterms:'FOB',currency:'USD',status:'Order Placed',stage:'Order Placed',
+    etd:'',estimatedArrival:'',deliveryDate:'',cartonCount:0,vessel:'',notes:'',lastEvent:'',
+    fbaShipmentId:'',fbaWarehouse:'',fbaStatus:'Pending Check-in',sellThrough:'',...BC};
+  const FILTERS=['All','Loading / Exporting','In Transit','Delivered'];
+  const filt=filter==='All'?shipments:shipments.filter(s=>s.status===filter);
+  function save(){
+    if(adding)onAdd({...form});else onUpdate(form);
+    setAdding(false);setEditing(false);setSel(null);
+  }
+  return(
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+        <h2 style={{fontWeight:700,fontSize:20}}>Shipments</h2>
+        <Btn onClick={()=>{setForm(blank);setAdding(true);}}>+ New Shipment</Btn>
+      </div>
+      <div style={{display:'flex',gap:6,marginBottom:14,flexWrap:'wrap'}}>
+        {FILTERS.map(f=>{const a=filter===f,cnt=f==='All'?shipments.length:shipments.filter(s=>s.status===f).length;return(
+          <button key={f} onClick={()=>setFilter(f)} style={{background:a?T.accent:'#fff',color:a?'#fff':T.soft,
+            border:`1.5px solid ${a?T.accent:T.border}`,borderRadius:8,padding:'5px 14px',fontSize:12,
+            cursor:'pointer',fontFamily:'Poppins',fontWeight:600}}>
+            {f} <span style={{opacity:.7}}>({cnt})</span></button>
+        );})}
+      </div>
+      <div style={{display:'flex',flexDirection:'column',gap:8}}>
+        {filt.map(s=>{
+          const days=s.estimatedArrival?daysUntil(s.estimatedArrival):null;
+          const over=s.status!=='Delivered'&&days!=null&&days<0;
+          const lc=over?T.red:s.status==='Delivered'?T.green:s.status==='Loading / Exporting'?T.purple:T.accent;
+          const{name}=parseVessel(s.vessel);
+          return(
+            <Card key={s.id} onClick={()=>{setSel(s);setEditing(false);}}
+              style={{display:'flex',gap:14,alignItems:'center',padding:'14px 18px',borderLeft:`4px solid ${lc}`}}>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:4,flexWrap:'wrap'}}>
+                  <span style={{fontFamily:'monospace',fontSize:11,color:T.muted,background:'#f1f5f9',padding:'1px 6px',borderRadius:4}}>{s.id}</span>
+                  <Badge status={s.status}/>
+                  {over&&<span style={{fontSize:11,color:T.red,fontWeight:600,background:T.redLight,padding:'2px 8px',borderRadius:6}}>OVERDUE</span>}
+                </div>
+                <div style={{fontWeight:600,fontSize:14,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{s.product}</div>
+                <div style={{fontSize:12,color:T.soft,marginTop:2}}>
+                  {s.destination} · {s.cartonCount} cartons{name&&` · ${name}`}
+                </div>
+              </div>
+              <div style={{textAlign:'right',flexShrink:0}}>
+                <div style={{fontSize:11,color:T.muted,marginBottom:1}}>ETA to port</div>
+                <div style={{fontWeight:700,fontSize:14,color:over?T.red:T.text}}>{fmtDate(s.estimatedArrival)}</div>
+                <div style={{fontSize:11,fontWeight:600,marginTop:1,color:s.status==='Delivered'?T.green:over?T.red:days!=null?T.accent:T.muted}}>
+                  {s.status==='Delivered'?'Delivered':over?`${Math.abs(days)}d overdue`:days!=null?`${days}d`:'—'}
+                </div>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+      {sel&&!editing&&<Modal title={sel.product} onClose={()=>setSel(null)} width={680}>
+        <ShipDetail s={sel} onEdit={()=>{setForm(sel);setEditing(true);}} onDelete={()=>{onDelete(sel.id);setSel(null);}}/>
+      </Modal>}
+      {(adding||editing)&&<Modal title={adding?'New Shipment':'Edit Shipment'} onClose={()=>{setAdding(false);setEditing(false);}} width={700}>
+        <ShipForm data={form} onChange={setForm}/>
+        <div style={{display:'flex',gap:8,marginTop:12}}>
+          <Btn onClick={save} style={{flex:1}}>Save Shipment</Btn>
+          <Btn variant="ghost" onClick={()=>{setAdding(false);setEditing(false);}}>Cancel</Btn>
+        </div>
+      </Modal>}
+    </div>
+  );
+}
+
+function Quotes({quotes,onAdd}){
+  const[adding,setAdding]=useState(false);
+  const[fm,setFm]=useState('All');
+  const[form,setForm]=useState({forwarder:'',route:'China -> US',method:'Sea FCL',transitDays:32,totalCost:0,weightKg:0,cbm:0,currency:'USD',date:new Date().toISOString().slice(0,10)});
+  const filtered=quotes.filter(q=>fm==='All'||q.method===fm);
+  const byRoute={};filtered.forEach(q=>{if(!byRoute[q.route])byRoute[q.route]=[];byRoute[q.route].push(q);});
+  return(
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+        <h2 style={{fontWeight:700,fontSize:20}}>Quote Comparison</h2>
+        <Btn onClick={()=>setAdding(true)}>+ Add Quote</Btn>
+      </div>
+      <div style={{display:'flex',gap:6,marginBottom:14}}>
+        {['All','Air','Sea FCL','Sea LCL'].map(m=>{const a=fm===m;return(
+          <button key={m} onClick={()=>setFm(m)} style={{background:a?T.accent:'#fff',color:a?'#fff':T.soft,
+            border:`1.5px solid ${a?T.accent:T.border}`,borderRadius:8,padding:'5px 14px',fontSize:12,cursor:'pointer',fontFamily:'Poppins',fontWeight:600}}>{m}</button>
+        );})}
+      </div>
+      {quotes.length===0&&<Card style={{textAlign:'center',padding:48,color:T.muted}}>
+        <div style={{fontSize:36,marginBottom:10}}>📋</div>
+        <div style={{fontWeight:600,marginBottom:4}}>No quotes yet</div>
+        <div style={{fontSize:12}}>Add freight quotes to compare forwarders side by side.</div>
+      </Card>}
+      {Object.entries(byRoute).map(([route,qs])=>{
+        const sorted=[...qs].sort((a,b)=>a.totalCost-b.totalCost);
+        const cheapest=sorted[0],fastest=qs.reduce((a,b)=>a.transitDays<b.transitDays?a:b);
+        return(
+          <Card key={route} style={{marginBottom:14,padding:0,overflow:'hidden'}}>
+            <div style={{padding:'14px 18px',borderBottom:`1px solid ${T.border}`,fontWeight:700,fontSize:14,color:T.accent}}>{route}</div>
+            <div style={{overflowX:'auto'}}><table style={{width:'100%',fontSize:13,minWidth:560}}>
+              <thead><tr style={{background:'#f8fafc'}}>
+                {['Forwarder','Method','Transit','Total Cost','Cost/kg','Cost/CBM','Date',''].map(h=>(
+                  <th key={h} style={{padding:'10px 14px',textAlign:'left',fontSize:11,fontWeight:600,
+                    textTransform:'uppercase',letterSpacing:.3,borderBottom:`1px solid ${T.border}`,color:T.soft}}>{h}</th>
+                ))}
+              </tr></thead>
+              <tbody>{sorted.map(q=>{
+                const isCheap=q===cheapest,isFast=q===fastest&&q!==cheapest;
+                return(<tr key={q.id} style={{background:isCheap?T.greenLight:isFast?T.accentLight:'transparent',borderBottom:`1px solid ${T.border}`}}>
+                  <td style={{padding:'10px 14px',fontWeight:600}}>{q.forwarder}</td>
+                  <td style={{padding:'10px 14px',color:T.soft,fontSize:12}}>{q.method}</td>
+                  <td style={{padding:'10px 14px',fontWeight:600}}>{q.transitDays}d</td>
+                  <td style={{padding:'10px 14px',fontWeight:700,color:isCheap?T.green:T.text}}>{SYM[q.currency]}{q.totalCost.toLocaleString()}</td>
+                  <td style={{padding:'10px 14px',color:T.soft}}>{q.weightKg?(SYM[q.currency]+(q.totalCost/q.weightKg).toFixed(2)):'—'}</td>
+                  <td style={{padding:'10px 14px',color:T.soft}}>{q.cbm?(SYM[q.currency]+Math.round(q.totalCost/q.cbm)):'—'}</td>
+                  <td style={{padding:'10px 14px',color:T.muted,fontSize:12}}>{q.date}</td>
+                  <td style={{padding:'10px 14px'}}>
+                    {isCheap&&<span style={{fontSize:11,color:T.green,background:T.greenLight,padding:'2px 8px',borderRadius:4,fontWeight:700}}>CHEAPEST</span>}
+                    {isFast&&<span style={{fontSize:11,color:T.sky,background:T.skyLight,padding:'2px 8px',borderRadius:4,fontWeight:700}}>FASTEST</span>}
+                  </td>
+                </tr>);
+              })}</tbody>
+            </table></div>
+          </Card>
+        );
+      })}
+      {adding&&<Modal title="Add Quote" onClose={()=>setAdding(false)}>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0 16px'}}>
+          <Inp label="Forwarder" value={form.forwarder} onChange={v=>setForm({...form,forwarder:v})}/>
+          <Inp label="Route" value={form.route} onChange={v=>setForm({...form,route:v})}/>
+          <Inp label="Method" value={form.method} onChange={v=>setForm({...form,method:v})} options={METHODS}/>
+          <Inp label="Transit Days" value={form.transitDays} onChange={v=>setForm({...form,transitDays:+v})} type="number"/>
+          <Inp label="Total Cost" value={form.totalCost} onChange={v=>setForm({...form,totalCost:+v})} type="number"/>
+          <Inp label="Currency" value={form.currency} onChange={v=>setForm({...form,currency:v})} options={CURRENCIES}/>
+          <Inp label="Weight (kg)" value={form.weightKg} onChange={v=>setForm({...form,weightKg:+v})} type="number"/>
+          <Inp label="Volume (CBM)" value={form.cbm} onChange={v=>setForm({...form,cbm:+v})} type="number"/>
+          <Inp label="Date" value={form.date} onChange={v=>setForm({...form,date:v})} type="date"/>
+        </div>
+        <div style={{display:'flex',gap:8,marginTop:12}}>
+          <Btn onClick={()=>{onAdd({...form,id:'Q'+Date.now()});setAdding(false);}} style={{flex:1}}>Save</Btn>
+          <Btn variant="ghost" onClick={()=>setAdding(false)}>Cancel</Btn>
+        </div>
+      </Modal>}
+    </div>
+  );
+}
+
+function Suppliers({suppliers,shipments,onAdd,onUpdate,onDelete}){
+  const[sel,setSel]=useState(null);
+  const[editing,setEditing]=useState(false);
+  const[adding,setAdding]=useState(false);
+  const[form,setForm]=useState({});
+  const blank={name:'',country:'China',contact:'',email:'',phone:'',leadTime:0,paymentTerms:'',notes:''};
+  function SupForm({data,onChange}){
+    const s=k=>v=>onChange({...data,[k]:v});
+    return(<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'0 16px'}}>
+      <Inp label="Company Name" value={data.name} onChange={s('name')} cs={{gridColumn:'1/-1'}}/>
+      <Inp label="Country" value={data.country} onChange={s('country')}/>
+      <Inp label="Contact Name" value={data.contact} onChange={s('contact')}/>
+      <Inp label="Email" value={data.email} onChange={s('email')} type="email"/>
+      <Inp label="Phone" value={data.phone} onChange={s('phone')}/>
+      <Inp label="Lead Time (days)" value={data.leadTime} onChange={v=>s('leadTime')(+v)} type="number"/>
+      <Inp label="Payment Terms" value={data.paymentTerms} onChange={s('paymentTerms')} cs={{gridColumn:'1/-1'}}/>
+      <div style={{gridColumn:'1/-1'}}><TA label="Notes" value={data.notes} onChange={s('notes')}/></div>
+    </div>);
+  }
+  return(
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+        <h2 style={{fontWeight:700,fontSize:20}}>Suppliers</h2>
+        <Btn onClick={()=>{setForm(blank);setAdding(true);}}>+ Add Supplier</Btn>
+      </div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(300px,1fr))',gap:12}}>
+        {suppliers.map(sup=>{
+          const linked=shipments.filter(s=>s.supplier===sup.name||s.supplierId===sup.id);
+          return(<Card key={sup.id} onClick={()=>{setSel(sup);setEditing(false);}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:10}}>
+              <div>
+                <div style={{fontWeight:700,fontSize:15}}>{sup.name}</div>
+                <div style={{fontSize:12,color:T.soft,marginTop:1}}>{sup.country}</div>
+              </div>
+              <span style={{background:T.accentLight,color:T.accent,padding:'2px 8px',borderRadius:6,fontSize:11,fontWeight:700}}>
+                {linked.length} shipment{linked.length!==1?'s':''}
+              </span>
+            </div>
+            <div style={{fontSize:12,color:T.soft,display:'flex',flexDirection:'column',gap:3}}>
+              {sup.contact&&<div>Contact: {sup.contact}</div>}
+              {sup.email&&<div>{sup.email}</div>}
+              {sup.leadTime>0&&<div>Lead time: <b style={{color:T.text}}>{sup.leadTime}d</b></div>}
+            </div>
+            {sup.notes&&<div style={{fontSize:11,color:T.muted,marginTop:10,paddingTop:10,
+              borderTop:`1px solid ${T.border}`,fontStyle:'italic'}}>{sup.notes}</div>}
+          </Card>);
+        })}
+      </div>
+      {sel&&!editing&&<Modal title={sel.name} onClose={()=>setSel(null)}>
+        <div style={{marginBottom:14}}>
+          {[['Country',sel.country],['Contact',sel.contact||'—'],['Email',sel.email||'—'],['Phone',sel.phone||'—'],
+            ['Lead Time',sel.leadTime?`${sel.leadTime} days`:'—'],['Payment Terms',sel.paymentTerms||'—']].map(([l,v])=>(
+            <div key={l} style={{display:'flex',justifyContent:'space-between',padding:'8px 0',borderBottom:`1px solid ${T.border}`,fontSize:13}}>
+              <span style={{color:T.soft}}>{l}</span><span style={{fontWeight:500}}>{v}</span>
+            </div>
+          ))}
+          {sel.notes&&<div style={{marginTop:12,fontSize:12,color:T.muted,fontStyle:'italic'}}>{sel.notes}</div>}
+        </div>
+        <div style={{marginBottom:14}}>
+          <div style={{fontWeight:600,fontSize:13,marginBottom:8}}>Linked Shipments</div>
+          {shipments.filter(s=>s.supplier===sel.name||s.supplierId===sel.id).map(s=>(
+            <div key={s.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',
+              padding:'6px 0',borderBottom:`1px solid ${T.border}`,fontSize:12}}>
+              <span style={{fontWeight:500}}>{s.product}</span><Badge status={s.status}/>
+            </div>
+          ))}
+        </div>
+        <div style={{display:'flex',gap:8}}>
+          <Btn onClick={()=>{setForm(sel);setEditing(true);}} style={{flex:1}}>Edit</Btn>
+          <Btn variant="danger" onClick={()=>{onDelete(sel.id);setSel(null);}}>Delete</Btn>
+        </div>
+      </Modal>}
+      {(adding||editing)&&<Modal title={adding?'New Supplier':'Edit Supplier'} onClose={()=>{setAdding(false);setEditing(false);}}>
+        <SupForm data={form} onChange={setForm}/>
+        <div style={{display:'flex',gap:8,marginTop:8}}>
+          <Btn onClick={()=>{if(adding)onAdd({...form,id:'SUP'+Date.now()});else onUpdate(form);
+            setAdding(false);setEditing(false);setSel(null);}} style={{flex:1}}>Save</Btn>
+          <Btn variant="ghost" onClick={()=>{setAdding(false);setEditing(false);}}>Cancel</Btn>
+        </div>
+      </Modal>}
+    </div>
+  );
+}
+
+function VesselsTab({shipments}){
+  const active=shipments.filter(s=>s.status!=='Delivered'&&s.vessel&&s.vessel!=='//');
+  const recent=[...shipments.filter(s=>s.status==='Delivered'&&s.vessel&&s.vessel!=='//').slice(-6)].reverse();
+  function VCard({s}){
+    const{name,voyage}=parseVessel(s.vessel);
+    const days=s.estimatedArrival?daysUntil(s.estimatedArrival):null;
+    const vf=vesselFinderUrl(s.vessel),mt=marineTrafficUrl(s.vessel);
+    const col=days==null?T.soft:days<0?T.red:days<=3?T.orange:T.green;
+    return(
+      <Card style={{padding:0,overflow:'hidden'}}>
+        <div style={{background:'linear-gradient(135deg,#eff6ff,#f0fdf4)',padding:'16px 20px',borderBottom:`1px solid ${T.border}`}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',flexWrap:'wrap',gap:8}}>
+            <div>
+              <Badge status={s.status}/>
+              <div style={{fontWeight:700,fontSize:17,marginTop:6}}>{name||s.vessel}</div>
+              {voyage&&<div style={{fontSize:12,color:T.soft}}>Voyage: {voyage}</div>}
+            </div>
+            <div style={{textAlign:'right'}}>
+              <div style={{fontSize:10,color:T.soft,fontWeight:600,textTransform:'uppercase',letterSpacing:.4}}>ETA to Port</div>
+              <div style={{fontWeight:800,fontSize:20,color:col}}>{fmtDate(s.estimatedArrival)}</div>
+              {days!=null&&<div style={{fontSize:12,fontWeight:600,color:col}}>
+                {days<0?`${Math.abs(days)}d overdue`:days===0?'Arriving today':`${days} days remaining`}
+              </div>}
+            </div>
+          </div>
+        </div>
+        <div style={{padding:'16px 20px'}}>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8,marginBottom:14}}>
+            {[['Cargo',s.product],['Destination',s.destination.split('—')[1]?.trim()||s.destination],['Cartons',s.cartonCount]].map(([l,v])=>(
+              <div key={l} style={{background:'#f8fafc',borderRadius:8,padding:'8px 12px',border:`1px solid ${T.border}`}}>
+                <div style={{fontSize:10,color:T.muted,fontWeight:600,textTransform:'uppercase',letterSpacing:.3,marginBottom:2}}>{l}</div>
+                <div style={{fontWeight:600,fontSize:13,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v}</div>
+              </div>
+            ))}
+          </div>
+          {s.lastEvent&&<div style={{fontSize:12,color:T.soft,marginBottom:14,background:'#f8fafc',
+            padding:'8px 12px',borderRadius:8,border:`1px solid ${T.border}`}}>Last: {s.lastEvent}</div>}
+          <div style={{display:'flex',gap:8}}>
+            {vf&&<a href={vf} target="_blank" rel="noopener noreferrer" style={{flex:1}}>
+              <Btn style={{width:'100%'}}>Track on VesselFinder</Btn>
+            </a>}
+            {mt&&<a href={mt} target="_blank" rel="noopener noreferrer">
+              <Btn variant="secondary">MarineTraffic</Btn>
+            </a>}
+          </div>
+        </div>
+      </Card>
+    );
+  }
+  return(
+    <div>
+      <h2 style={{fontWeight:700,fontSize:20,marginBottom:4}}>Vessel Tracker</h2>
+      <p style={{color:T.soft,fontSize:13,marginBottom:18}}>Live vessel positions via VesselFinder and MarineTraffic. ETA to port is pulled from your shipment data.</p>
+      {active.length===0&&<Card style={{textAlign:'center',padding:48,color:T.muted}}>
+        <div style={{fontSize:36,marginBottom:10}}>⚓</div>
+        <div style={{fontWeight:600}}>No vessels currently at sea</div>
+      </Card>}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(400px,1fr))',gap:14,marginBottom:24}}>
+        {active.map(s=><VCard key={s.id} s={s}/>)}
+      </div>
+      {recent.length>0&&(
+        <>
+          <div style={{fontWeight:700,fontSize:13,color:T.soft,marginBottom:10,textTransform:'uppercase',letterSpacing:.5}}>Recently Delivered</div>
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            {recent.map(s=>{
+              const{name,voyage}=parseVessel(s.vessel);
+              const vf=vesselFinderUrl(s.vessel);
+              return(<Card key={s.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'12px 18px',flexWrap:'wrap',gap:8}}>
+                <div>
+                  <div style={{fontWeight:600,fontSize:13}}>{name} {voyage&&<span style={{color:T.muted,fontWeight:400}}>· Voyage {voyage}</span>}</div>
+                  <div style={{fontSize:12,color:T.soft}}>{s.product} · {s.destination}</div>
+                </div>
+                <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                  <Badge status="Delivered"/>
+                  {vf&&<a href={vf} target="_blank" rel="noopener noreferrer"><Btn variant="secondary" small>Lookup</Btn></a>}
+                </div>
+              </Card>);
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Dashboard({shipments}){
+  const now=new Date();
+  const active=shipments.filter(s=>s.status!=='Delivered');
+  const inTransit=shipments.filter(s=>s.status==='In Transit');
+  const loading=shipments.filter(s=>s.status==='Loading / Exporting');
+  const overdue=shipments.filter(s=>s.status!=='Delivered'&&s.estimatedArrival&&daysUntil(s.estimatedArrival)<0);
+  const upcoming=active.filter(s=>s.estimatedArrival&&daysUntil(s.estimatedArrival)>=0&&daysUntil(s.estimatedArrival)<=30);
+  const activeVessels=active.filter(s=>s.vessel&&s.vessel!=='//');
+  const hr=now.getHours();
+  const greeting=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+  return(
+    <div>
+      <div style={{marginBottom:20}}>
+        <h2 style={{fontWeight:700,fontSize:22}}>{greeting}, Hobby Store Group</h2>
+        <div style={{fontSize:13,color:T.soft,marginTop:2}}>{now.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div>
+      </div>
+      {overdue.length>0&&<div style={{background:T.redLight,border:`1.5px solid #fecaca`,borderRadius:12,
+        padding:'12px 18px',marginBottom:16,display:'flex',alignItems:'center',gap:10}}>
+        <span style={{fontSize:20}}>⚠️</span>
+        <span style={{color:T.red,fontWeight:600}}>{overdue.length} shipment{overdue.length>1?'s are':' is'} past estimated port arrival — review required.</span>
+      </div>}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12,marginBottom:16}}>
+        {[
+          {l:'Active Shipments',v:active.length,c:T.accent},
+          {l:'In Transit',v:inTransit.length,c:T.sky},
+          {l:'Loading / Exporting',v:loading.length,c:T.purple},
+          {l:'Vessels at Sea',v:activeVessels.length,c:T.green},
+        ].map(m=>(
+          <Card key={m.l} style={{padding:18,borderTop:`3px solid ${m.c}`}}>
+            <div style={{fontSize:11,color:T.soft,fontWeight:500,marginBottom:6,textTransform:'uppercase',letterSpacing:.4}}>{m.l}</div>
+            <div style={{fontSize:28,fontWeight:700,color:m.c,lineHeight:1}}>{m.v}</div>
+          </Card>
+        ))}
+      </div>
+      {activeVessels.length>0&&<div style={{marginBottom:16}}>
+        <div style={{fontWeight:700,fontSize:15,marginBottom:10}}>Active Vessels at Sea</div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(280px,1fr))',gap:10}}>
+          {activeVessels.map(s=>{
+            const{name,voyage}=parseVessel(s.vessel);
+            const days=s.estimatedArrival?daysUntil(s.estimatedArrival):null;
+            const col=days==null?T.soft:days<0?T.red:days<=3?T.orange:T.green;
+            const vf=vesselFinderUrl(s.vessel);
+            return(<Card key={s.id} style={{padding:14,borderTop:`3px solid ${col}`}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:8}}>
+                <div>
+                  <div style={{fontWeight:700,fontSize:14}}>{name}</div>
+                  {voyage&&<div style={{fontSize:11,color:T.muted}}>Voyage {voyage}</div>}
+                </div>
+                <Badge status={s.status}/>
+              </div>
+              <div style={{fontSize:12,color:T.soft,marginBottom:10}}>{s.product} · {s.cartonCount} cartons</div>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                <div>
+                  <div style={{fontSize:10,color:T.muted,textTransform:'uppercase',letterSpacing:.3,fontWeight:600}}>ETA to Port</div>
+                  <div style={{fontWeight:700,color:col,fontSize:14}}>{fmtDate(s.estimatedArrival)}</div>
+                  {days!=null&&<div style={{fontSize:11,color:col,fontWeight:600}}>
+                    {days<0?`${Math.abs(days)}d overdue`:days===0?'Today':`${days}d`}
+                  </div>}
+                </div>
+                {vf&&<a href={vf} target="_blank" rel="noopener noreferrer"><Btn small>Track</Btn></a>}
+              </div>
+            </Card>);
+          })}
+        </div>
+      </div>}
+      {upcoming.length>0&&<Card style={{padding:0,overflow:'hidden',marginBottom:14}}>
+        <div style={{padding:'14px 18px',borderBottom:`1px solid ${T.border}`,fontWeight:700,fontSize:14}}>Upcoming Arrivals — Next 30 Days</div>
+        {upcoming.map(s=>{
+          const days=daysUntil(s.estimatedArrival);
+          const{name}=parseVessel(s.vessel);
+          return(<div key={s.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',
+            padding:'12px 18px',borderBottom:`1px solid ${T.border}`,flexWrap:'wrap',gap:8}}>
+            <div>
+              <div style={{fontWeight:600,fontSize:13}}>{s.product}</div>
+              <div style={{fontSize:12,color:T.soft}}>{s.destination}{name&&` · ${name}`}</div>
+            </div>
+            <div style={{display:'flex',gap:10,alignItems:'center'}}>
+              <div style={{textAlign:'right'}}>
+                <div style={{fontWeight:700,color:days<=3?T.orange:T.green,fontSize:14}}>{days}d</div>
+                <div style={{fontSize:11,color:T.muted}}>{fmtDate(s.estimatedArrival)}</div>
+              </div>
+              <Badge status={s.status}/>
+            </div>
+          </div>);
+        })}
+      </Card>}
+      {active.length>0&&<Card>
+        <div style={{fontWeight:700,fontSize:14,marginBottom:14}}>Shipment Progress</div>
+        {active.map(s=>{
+          const days=s.estimatedArrival?daysUntil(s.estimatedArrival):null;
+          const pct=days==null?50:Math.min(Math.max(5,100-days*2),95);
+          const col=days==null?T.muted:days<0?T.red:days<=7?T.orange:T.accent;
+          return(<div key={s.id} style={{display:'flex',alignItems:'center',gap:10,marginBottom:8}}>
+            <div style={{width:155,fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flexShrink:0,fontWeight:500}}>{s.product}</div>
+            <div style={{flex:1,background:'#f1f5f9',borderRadius:6,height:22,position:'relative',overflow:'hidden'}}>
+              <div style={{position:'absolute',left:0,top:0,bottom:0,width:`${pct}%`,background:col,borderRadius:6,opacity:.3}}/>
+              <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',paddingLeft:10,fontSize:11,fontWeight:600,color:T.text}}>
+                {days==null?'No ETA set':days<0?`${Math.abs(days)}d overdue`:days===0?'Arriving today':`${days}d to arrival`}
+              </div>
+            </div>
+            <div style={{width:70,textAlign:'right',fontSize:11,color:T.muted,flexShrink:0}}>{fmtDate(s.estimatedArrival)}</div>
+          </div>);
+        })}
+      </Card>}
+    </div>
+  );
+}
+
+const NAV=[
+  {id:'dashboard',label:'Dashboard',icon:'■'},
+  {id:'shipments',label:'Shipments',icon:'▦'},
+  {id:'vessels',label:'Vessel Tracker',icon:'◎'},
+  {id:'quotes',label:'Quote Compare',icon:'≈'},
+  {id:'suppliers',label:'Suppliers',icon:'◈'},
+];
+
+function App(){
+  const[tab,setTab]=useState('dashboard');
+  const[menuOpen,setMenuOpen]=useState(false);
+  const[shipments,setShipments]=useState(()=>{try{const s=localStorage.getItem('hsg_s');return s?JSON.parse(s):SD;}catch{return SD;}});
+  const[suppliers,setSuppliers]=useState(()=>{try{const s=localStorage.getItem('hsg_sup');return s?JSON.parse(s):SD_SUP;}catch{return SD_SUP;}});
+  const[quotes,setQuotes]=useState(()=>{try{const s=localStorage.getItem('hsg_q');return s?JSON.parse(s):[];}catch{return [];}});
+  useEffect(()=>{try{localStorage.setItem('hsg_s',JSON.stringify(shipments));}catch{}},[shipments]);
+  useEffect(()=>{try{localStorage.setItem('hsg_sup',JSON.stringify(suppliers));}catch{}},[suppliers]);
+  useEffect(()=>{try{localStorage.setItem('hsg_q',JSON.stringify(quotes));}catch{}},[quotes]);
+  const alerts=shipments.filter(s=>s.status!=='Delivered'&&s.estimatedArrival&&daysUntil(s.estimatedArrival)<0).length;
+  const active=shipments.filter(s=>s.status!=='Delivered').length;
+  const SB=({onNav})=>(
+    <div style={{width:230,background:T.sidebar,display:'flex',flexDirection:'column',height:'100vh',flexShrink:0}}>
+      <div style={{padding:'22px 18px 16px',borderBottom:'1px solid rgba(255,255,255,.08)'}}>
+        <div style={{fontWeight:700,fontSize:16,color:'#fff',letterSpacing:-.3}}>Freight Ops</div>
+        <div style={{fontSize:11,color:'rgba(255,255,255,.35)',marginTop:3}}>Hobby Store Group Ltd</div>
+      </div>
+      <nav style={{flex:1,padding:'10px 10px'}}>
+        {NAV.map(n=>{const a=tab===n.id;return(
+          <button key={n.id} onClick={()=>{setTab(n.id);if(onNav)onNav();}}
+            style={{display:'flex',alignItems:'center',gap:10,width:'100%',padding:'10px 12px',borderRadius:8,
+              background:a?T.accent:'transparent',color:a?'#fff':'rgba(255,255,255,.5)',border:'none',
+              cursor:'pointer',fontSize:13,fontWeight:a?600:400,marginBottom:2,textAlign:'left',
+              fontFamily:'Poppins,sans-serif',transition:'background .12s'}}>
+            <span style={{fontSize:14,width:18,textAlign:'center'}}>{n.icon}</span>
+            <span>{n.label}</span>
+            {n.id==='dashboard'&&alerts>0&&<span style={{marginLeft:'auto',background:T.red,color:'#fff',
+              borderRadius:10,padding:'1px 7px',fontSize:10,fontWeight:700}}>{alerts}</span>}
+            {n.id==='shipments'&&<span style={{marginLeft:'auto',fontSize:10,color:'rgba(255,255,255,.3)',fontWeight:500}}>{shipments.length}</span>}
+            {n.id==='vessels'&&active>0&&<span style={{marginLeft:'auto',background:'rgba(255,255,255,.12)',
+              color:'rgba(255,255,255,.7)',borderRadius:10,padding:'1px 7px',fontSize:10,fontWeight:700}}>{active}</span>}
+          </button>
+        );})}
+      </nav>
+      <div style={{padding:'12px 16px',borderTop:'1px solid rgba(255,255,255,.08)',fontSize:10,color:'rgba(255,255,255,.25)',lineHeight:1.8}}>
+        <div>{shipments.length} shipments · {shipments.filter(s=>s.status==='Delivered').length} delivered</div>
+      </div>
+    </div>
+  );
+  return(
+    <div style={{display:'flex',minHeight:'100vh'}}>
+      <div className="desk-sb" style={{position:'sticky',top:0,height:'100vh',flexShrink:0}}>
+        <SB/>
+      </div>
+      <button onClick={()=>setMenuOpen(o=>!o)} className="ham-btn"
+        style={{display:'none',position:'fixed',top:12,left:12,zIndex:600,background:T.sidebar,
+          border:'none',borderRadius:8,padding:'8px 14px',color:'#fff',cursor:'pointer',fontSize:18}}>☰</button>
+      {menuOpen&&<>
+        <div onClick={()=>setMenuOpen(false)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,.5)',zIndex:500}}/>
+        <div style={{position:'fixed',top:0,left:0,bottom:0,zIndex:501}}><SB onNav={()=>setMenuOpen(false)}/></div>
+      </>}
+      <div style={{flex:1,overflow:'auto',minWidth:0}}>
+        <div style={{maxWidth:1100,margin:'0 auto',padding:'24px 22px 60px'}}>
+          {tab==='dashboard'&&<Dashboard shipments={shipments}/>}
+          {tab==='shipments'&&<Shipments shipments={shipments}
+            onAdd={s=>setShipments(p=>[...p,s])} onUpdate={s=>setShipments(p=>p.map(x=>x.id===s.id?s:x))} onDelete={id=>setShipments(p=>p.filter(x=>x.id!==id))}/>}
+          {tab==='vessels'&&<VesselsTab shipments={shipments}/>}
+          {tab==='quotes'&&<Quotes quotes={quotes} onAdd={q=>setQuotes(p=>[...p,q])}/>}
+          {tab==='suppliers'&&<Suppliers suppliers={suppliers} shipments={shipments}
+            onAdd={s=>setSuppliers(p=>[...p,s])} onUpdate={s=>setSuppliers(p=>p.map(x=>x.id===s.id?s:x))} onDelete={id=>setSuppliers(p=>p.filter(x=>x.id!==id))}/>}
+        </div>
+      </div>
+      <style>{`@media(max-width:720px){.desk-sb{display:none!important;}.ham-btn{display:block!important;}body{padding-top:52px;}}`}</style>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
